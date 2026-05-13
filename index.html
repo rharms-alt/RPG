@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>The Legend of the AI Shard</title>
+    <style>
+        body {
+            background: #111;
+            color: #fff;
+            font-family: 'Courier New', monospace;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+            overflow: hidden;
+        }
+        #gameUi {
+            margin-bottom: 10px;
+            font-size: 18px;
+            font-weight: bold;
+            width: 512px;
+            display: flex;
+            justify-content: space-between;
+        }
+        #canvasContainer {
+            position: relative;
+            width: 512px;
+            height: 512px;
+        }
+        canvas {
+            border: 4px solid #fff;
+            background: #22b14c;
+            image-rendering: pixelated;
+        }
+        #textBox {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            right: 20px;
+            background: rgba(0, 0, 0, 0.9);
+            border: 3px solid #fff;
+            padding: 12px;
+            font-size: 14px;
+            line-height: 1.4;
+            display: block;
+        }
+        .controls {
+            margin-top: 15px;
+            text-align: center;
+            font-size: 12px;
+            color: #aaa;
+            line-height: 1.5;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="gameUi">
+        <div>HEARTS: <span id="heartsDisplay">♥♥♥</span></div>
+        <div>MAP: <span id="mapDisplay">Starting Woods</span></div>
+        <div>RUPEES: <span id="rupeeDisplay">0</span></div>
+    </div>
+
+    <div id="canvasContainer">
+        <canvas id="gameCanvas" width="512" height="512"></canvas>
+        <div id="textBox">OLD MAN: IT'S DANGEROUS TO GO ALONE! PRESS SPACEBAR TO SWING YOUR SWORD. TRAVEL EAST TO THE DUNGEON AND DEFEAT THE DARK SLIME! (Click text to close)</div>
+    </div>
+
+    <div class="controls">
+        [WASD / Arrow Keys] Move | [Spacebar] Attack Sword<br>
+        [S Key] Save Game State | [L Key] Load Saved Game State
+    </div>
+
+<script>
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+const textBox = document.getElementById("textBox");
+
+const TILE_SIZE = 32;
+let currentMap = "overworld"; // Maps can be "overworld" or "dungeon"
+
+// Map layouts: 1=Wall, 0=Grass/Floor, 2=Rupee, 3=Story NPC Old Man
+const maps = {
+    overworld: {
+        name: "Starting Woods (Go Right to Exit)",
+        color: "#22b14c", // Green grass
+        grid: [
+            [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+            [1,0,0,0,0,0,1,0,0,0,0,0,0,0,0,1],
+            [1,0,0,3,0,0,1,0,0,2,0,0,2,0,0,1],
+            [1,0,0,0,0,0,1,0,0,0,0,0,0,0,0,1],
+            [1,1,1,0,1,1,1,0,0,1,1,1,1,0,1,1],
+            [1,0,0,0,0,0,0,0,0,1,0,0,0,0,0,1],
+            [1,0,0,0,0,0,0,0,0,1,0,0,0,0,0,1],
+            [1,0,0,1,1,1,1,1,0,1,0,1,1,0,0,0], // Right exit open
+            [1,0,0,1,0,0,0,1,0,1,0,1,1,0,0,0], // Right exit open
+            [1,0,0,1,0,0,0,1,0,0,0,0,1,0,0,1],
+            [1,0,0,1,1,0,1,1,1,1,0,0,1,0,0,1],
+            [1,0,0,0,0,0,0,0,0,1,0,0,0,0,0,1],
+            [1,0,0,0,0,0,0,0,0,1,0,0,0,0,0,1],
+            [1,0,0,2,0,0,2,0,0,1,0,0,2,0,0,1],
+            [1,0,0,0,0,0,0,0,0,1,0,0,0,0,0,1],
+            [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]
+        ],
+        enemies: [
+            { x: 260, y: 160, size: 24, speed: 1.5, dirX: 1, dirY: 0, timer: 0, alive: true, type: "slime" },
+            { x: 100, y: 380, size: 24, speed: 1.5, dirX: 0, dirY: 1, timer: 0, alive: true, type: "slime" }
+        ]
+    },
+    dungeon: {
+        name: "The Dark Castle (Defeat the Boss)",
+        color: "#444444", // Dark stone floor
+        grid: [
+            [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+            [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+            [1,0,1,1,1,1,1,0,0,1,1,1,1,1,0,1],
+            [1,0,1,0,0,0,0,0,0,0,0,0,0,1,0,1],
+            [1,0,1,0,0,0,0,0,0,0,0,0,0,1,0,1],
+            [1,0,1,0,0,0,0,0,0,0,0,0,0,1,0,1],
+            [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+            [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1], // Left entry open
+            [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1], // Left entry open
+            [1,0,1,0,0,0,0,0,0,0,0,0,0,1,0,1],
+            [1,0,1,1,1,1,1,1,0,1,1,1,1,1,0,1],
+            [1,0,0,0,0,0,0,1,0,1,0,0,0,0,0,1],
+            [1,0,0,0,0,0,0,1,0,1,0,0,0,0,0,1],
+            [1,0,0,2,0,0,0,0,0,0,0,0,0,2,0,1],
+            [1,0,0,0,0,0,0,1,0,1,0,0,0,0,0,1],
+            [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]
+        ],
+        enemies: [
+            { x: 220, y: 120, size: 48, speed: 1, dirX: 1, dirY: 0, timer: 0, alive: true, type: "boss", hp: 3 },
+            { x: 320, y: 380, size: 24, speed: 2, dirX: -1, dirY: 0, timer: 0, alive: true, type: "slime" }
+        ]
+    }
+};
+
+// Player setup
+let player = {
+    x: 64, y: 220, size: 24, speed: 4,
+    dirX: 0, dirY: 1,
+    hearts: 3, rupees: 0,
+    isAttacking: false, attackTimer: 0
+};
+
+let keys = {};
+window.addEventListener("keydown", e => {
+    keys[e.key.toLowerCase()] = true;
+    if(e.key === " ") { e.preventDefault(); attack(); }
+    if(e.key.toLowerCase() === "s") saveGame();
+    if(e.key.toLowerCase() === "l") loadGame();
+});
+window.addEventListener("keyup", e => keys[e.key.toLowerCase()] = false);
+textBox.addEventListener("click", () => textBox.style.display = "none");
+
+function showMessage(text) {
+    textBox.innerText = text;
+    textBox.style.display = "block";
+}
+
+function attack() {
+    if (!player.isAttacking) {
+        player.isAttacking = true;
+        player.attackTimer = 10;
+    }
+}
+
+function checkCollision(nextX, nextY) {
+    let corners = [
+        {x: nextX, y: nextY},
+        {x: nextX + player.size, y: nextY},
+        {x: nextX, y: nextY + player.size},
+        {x: nextX + player.size, y: nextY + player.size}
+    ];
+    let currentGrid = maps[currentMap].grid;
+    for (let p of corners) {
+        let tileX = Math.floor(p.x / TILE_SIZE);
+        let tileY = Math.floor(p.y / TILE_SIZE);
+        if (tileY >= 0 && tileY < 16 && tileX >= 0 && tileX < 16) {
+            if (currentGrid[tileY][tileX] === 1 || currentGrid[tileY][tileX] === 3) return true;
+        }
+    }
+    return false;
+}
+
+// Save & Load State System
+function saveGame() {
+    let saveData = { player: player, currentMap: currentMap, mapsState: maps };
+    localStorage.setItem("zelda_story_save", JSON.stringify(saveData));
+    showMessage("SYSTEM: Your progress and map location have been saved!");
+}
+
+function loadGame() {
+    let data = localStorage.getItem("zelda_story_save");
+    if (data) {
+        let parsed = JSON.parse(data);
+        player = parsed.player;
+        currentMap = parsed.currentMap;
+        // Restore dynamic properties safely
+        Object.keys(maps).forEach(k => {
+            maps[k].grid = parsed.mapsState[k].grid;
+            maps[k].enemies = parsed.mapsState[k].enemies;
+        });
+        showMessage("SYSTEM: Game data reloaded successfully!");
+    } else {
+        showMessage("SYSTEM: No saved files found.");
+    }
+}
+
+function update() {
+    let nextX = player.x;
+    let nextY = player.y;
+
+    if (keys["w"] || keys["arrowup"])    { nextY -= player.speed; player.dirX = 0;  player.dirY = -1; }
+    if (keys["s"] || keys["arrowdown"])  { nextY += player.speed; player.dirX = 0;  player.dirY = 1;  }
+    if (keys["a"] || keys["arrowleft"])  { nextX -= player.speed; player.dirX = -1; player.dirY = 0;  }
+    if (keys["d"] || keys["arrowright"]) { nextX += player.speed; player.dirX = 1;  player.dirY = 0;  }
+
+    if (!checkCollision(nextX, player.y)) player.x = nextX;
+    if (!checkCollision(player.x, nextY)) player.y = nextY;
+
+    // --- Screen Transitions (Map Changing Logic) ---
+    if (currentMap === "overworld" && player.x > 500) {
+        currentMap = "dungeon";
+        player.x = 10; // Appear on the left edge of the dungeon
+        showMessage("STORY: You step into the cold, damp castle. The air is heavy. The Dark Slime rules here.");
+    } else if (currentMap === "dungeon" && player.x < 0) {
+        currentMap = "overworld";
+        player.x = 490; // Appear on the right edge of the overworld
+    }
+
+    // Interactive item tile checking
+    let tileGrid = maps[currentMap].grid;
+    let centerTileX = Math.floor((player.x + player.size/2) / TILE_SIZE);
+    let centerTileY = Math.floor((player.y + player.size/2) / TILE_SIZE);
+    
+    if (centerTileY >= 0 && centerTileY < 16 && centerTileX >= 0 && centerTileX < 16) {
+        if (tileGrid[centerTileY][centerTileX] === 2) {
+            tileGrid[centerTileY][centerTileX] = 0;
+            player.rupees += 5;
+        }
+    }
+
+    if (player.isAttacking) {
+        player.attackTimer--;
+        if (player.attackTimer <= 0) player.isAttacking = false;
+    }
+
+    // Process Active Enemies
+    let activeEnemies = maps[currentMap].enemies;
+    activeEnemies.forEach(enemy => {
+        if (!enemy.alive) return;
+
+        enemy.timer--;
+        if (enemy.timer <= 0) {
+            let dirs = [{x:1,y:0}, {x:-1,y:0}, {x:0,y:1}, {x:0,y:-1}];
+            let pick = dirs[Math.floor(Math.random() * dirs.length)];
+            enemy.dirX = pick.x;
+            enemy.dirY = pick.y;
+            enemy.timer = Math.floor(Math.random() * 30) + 30;
+        }
+
+        let eNextX = enemy.x + (enemy.dirX * enemy.speed);
+        let eNextY = enemy.y + (enemy.dirY * enemy.speed);
+
+        // Simple bounce tracking logic
+        let enemyCorners = [
+            {x: eNextX, y: eNextY}, {x: eNextX + enemy.size, y: eNextY},
+            {x: eNextX, y: eNextY + enemy.size}, {x: eNextX + enemy.size, y: eNextY + enemy.size}
+        ];
+        let hitWall = false;
+        for (let p of enemyCorners) {
+            let tX = Math.floor(p.x / TILE_SIZE);
+            let tY = Math.floor(p.y / TILE_SIZE);
+            if (tY>=0 && tY<16 && tX>=0 && tX<16 && tileGrid[tY][tX] === 1) hitWall = true;
+        }
+
+        if (hitWall) {
+            enemy.dirX *= -1;
+            enemy.dirY *= -1;
+        } else {
+            enemy.x = eNextX;
+            enemy.y = eNextY;
+        }
+
+        // Hit Detection via Sword Slashing
+        if (player.isAttacking) {
+            let swordX = player.x + (player.dirX * TILE_SIZE);
+            let swordY = player.y + (player.dirY * TILE_SIZE);
+            if (Math.abs(swordX - enemy.x) < enemy.size && Math.abs(swordY - enemy.y) < enemy.size) {
+                if (enemy.type === "boss") {
+                    enemy.hp--;
+                    player.isAttacking = false; // Prevent multi-hits
+                    if (enemy.hp <= 0) {
+                        enemy.alive = false;
+                        showMessage("VICTORY: The Dark Slime has vanished! Peace returns to the kingdom. YOU WIN!");
+                    } else {
+                        showMessage("BOSS FIGHT: You struck the Boss! It shrieks in anger!");
+                    }
+                } else {
+                    enemy.alive = false;
+                }
+            }
+        }
+
+        // Damage calculation against the player
+        if (Math.abs(player.x - enemy.x) < (enemy.size/2 + 10) && Math.abs(player.y - enemy.y) < (enemy.size/2 + 10)) {
+            player.hearts--;
+            player.x = 64; 
+            player.y = 220;
+            if(player.hearts <= 0) {
+                alert("The kingdom has fallen... GAME OVER!");
+                player.hearts = 3;
+                player.rupees = 0;
+                currentMap = "overworld";
+            }
+        }
+    });
+
+    document.getElementById("heartsDisplay").innerText = "♥".repeat(Math.max(0, player.hearts));
+    document.getElementById("rupeeDisplay").innerText = player.rupees;
+    document.getElementById("mapDisplay").innerText = maps[currentMap].name;
+}
+
+function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    canvas.style.backgroundColor = maps[currentMap].color;
+
+    let tileGrid = maps[currentMap].grid;
+    for (let r = 0; r < 16; r++) {
+        for (let c = 0; c < 16; c++) {
+            if (tileGrid[r][c] === 1) {
+                ctx.fillStyle = currentMap === "overworld" ? "#8b5a2b" : "#222222"; 
+                ctx.fillRect(c * TILE_SIZE, r * TILE_SIZE, TILE_SIZE, TILE_SIZE);
+                ctx.strokeStyle = "#111";
+                ctx.strokeRect(c * TILE_SIZE, r * TILE_SIZE, TILE_SIZE, TILE_SIZE);
+            } else if (tileGrid[r][c] === 2) {
+                ctx.fillStyle = "#00a2e8"; 
+                ctx.beginPath();
+                ctx.moveTo(c * TILE_SIZE + 16, r * TILE_SIZE + 6);
+                ctx.lineTo(c * TILE_SIZE + 26, r * TILE_SIZE + 16);
+                ctx.lineTo(c * TILE_SIZE + 16, r * TILE_SIZE + 26);
+                ctx.lineTo(c * TILE_SIZE + 6, r * TILE_SIZE + 16);
+                ctx.fill();
+            } else if (tileGrid[r][c] === 3) {
+                // Draw Old Man NPC
+                ctx.fillStyle = "#ff7f27"; 
+                ctx.fillRect(c * TILE_SIZE, r * TILE_SIZE, TILE_SIZE, TILE_SIZE);
+                // White beard highlight
+                ctx.fillStyle = "#ffffff";
+                ctx.fillRect(c * TILE_SIZE + 4, r * TILE_SIZE + 16, 24, 12);
+            }
+        }
+    }
+
+    // Draw active enemies
+    maps[currentMap].enemies.forEach(enemy => {
+        if (!enemy.alive) return;
+        ctx.fillStyle = enemy.type === "boss" ? "#4b0082" : "#ff1212"; 
+        ctx.fillRect(enemy.x, enemy.y, enemy.size, enemy.size);
+    });
+
+    // Draw Hero Character
+    ctx.fillStyle = "#00ff00"; 
+    ctx.fillRect(player.x, player.y, player.size, player.size);
+
+    // Draw Sword Slashing Action Visuals
+    if (player.isAttacking) {
+        ctx.fillStyle = "#ffffff";
+        let swordX = player.x + (player.dirX * 22);
+        let swordY = player.y + (player.dirY * 22);
+        ctx.fillRect(swordX + 4, swordY + 4, 16, 16);
+    }
+}
+
+function gameLoop() {
+    update();
+    draw();
+    requestAnimationFrame(gameLoop);
+}
+
+gameLoop();
+</script>
+</body>
+</html>
