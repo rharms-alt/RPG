@@ -2,11 +2,11 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>The Legend of the AI Shard</title>
+    <title>The Legend of the AI Shard: Expanded Chronicles</title>
     <style>
         body {
-            background: #111;
-            color: #fff;
+            background: #0a0a0f;
+            color: #e2e8f0;
             font-family: 'Courier New', monospace;
             display: flex;
             flex-direction: column;
@@ -16,76 +16,100 @@
             margin: 0;
             overflow: hidden;
         }
+        #gameContainer {
+            box-shadow: 0 20px 50px rgba(0,0,0,0.8);
+            border-radius: 8px;
+            background: #14141e;
+            padding: 15px;
+        }
         #gameUi {
-            margin-bottom: 10px;
-            font-size: 18px;
+            margin-bottom: 12px;
+            font-size: 16px;
+            letter-spacing: 1px;
             font-weight: bold;
             width: 512px;
             display: flex;
             justify-content: space-between;
+            border-bottom: 2px solid #334155;
+            padding-bottom: 8px;
         }
+        .ui-item { display: flex; align-items: center; gap: 4px; }
+        .hearts { color: #ef4444; text-shadow: 0 0 8px rgba(239,68,68,0.6); }
+        .rupees { color: #0ea5e9; text-shadow: 0 0 8px rgba(14,165,233,0.6); }
+        .map-name { color: #f59e0b; }
         #canvasContainer {
             position: relative;
             width: 512px;
             height: 512px;
         }
         canvas {
-            border: 4px solid #fff;
-            background: #22b14c;
-            image-rendering: pixelated;
+            border: 4px solid #475569;
+            border-radius: 4px;
+            box-shadow: inset 0 0 20px #000;
         }
         #textBox {
             position: absolute;
-            bottom: 20px;
-            left: 20px;
-            right: 20px;
-            background: rgba(0, 0, 0, 0.9);
-            border: 3px solid #fff;
-            padding: 12px;
-            font-size: 14px;
-            line-height: 1.4;
-            display: block;
+            bottom: 16px;
+            left: 16px;
+            right: 16px;
+            background: rgba(10, 10, 15, 0.95);
+            border: 2px solid #f59e0b;
+            border-radius: 4px;
+            padding: 14px;
+            font-size: 13px;
+            line-height: 1.5;
+            color: #f8fafc;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.5);
+            cursor: pointer;
         }
         .controls {
             margin-top: 15px;
             text-align: center;
-            font-size: 12px;
-            color: #aaa;
-            line-height: 1.5;
+            font-size: 11px;
+            color: #64748b;
+            line-height: 1.6;
         }
+        .highlight { color: #38bdf8; font-weight: bold; }
     </style>
 </head>
 <body>
 
+<div id="gameContainer">
     <div id="gameUi">
-        <div>HEARTS: <span id="heartsDisplay">♥♥♥</span></div>
-        <div>MAP: <span id="mapDisplay">Starting Woods</span></div>
-        <div>RUPEES: <span id="rupeeDisplay">0</span></div>
+        <div class="ui-item">HP: <span id="heartsDisplay" class="hearts">♥♥♥</span></div>
+        <div class="ui-item">REGION: <span id="mapDisplay" class="map-name">-</span></div>
+        <div class="ui-item">RUPEES: <span id="rupeeDisplay" class="rupees">0</span></div>
     </div>
 
     <div id="canvasContainer">
         <canvas id="gameCanvas" width="512" height="512"></canvas>
-        <div id="textBox">OLD MAN: IT'S DANGEROUS TO GO ALONE! PRESS SPACEBAR TO SWING YOUR SWORD. TRAVEL EAST TO THE DUNGEON AND DEFEAT THE DARK SLIME! (Click text to close)</div>
+        <div id="textBox">Loading legend data...</div>
     </div>
 
     <div class="controls">
-        [WASD / Arrow Keys] Move | [Spacebar] Attack Sword<br>
-        [S Key] Save Game State | [L Key] Load Saved Game State
+        [WASD / Arrows] Move Character | [Spacebar] Slash Mystical Blade<br>
+        [S Key] Anchor Game State (Save) | [L Key] Recall Anchor State (Load)
     </div>
+</div>
 
 <script>
 const canvas = document.getElementById("gameCanvas");
 const ctx = canvas.getContext("2d");
 const textBox = document.getElementById("textBox");
-
 const TILE_SIZE = 32;
-let currentMap = "overworld"; // Maps can be "overworld" or "dungeon"
 
-// Map layouts: 1=Wall, 0=Grass/Floor, 2=Rupee, 3=Story NPC Old Man
+let animationFrameCount = 0;
+let currentMap = "woods";
+let particles = [];
+
+// Complete World Map Architecture (Linear Progression System)
 const maps = {
-    overworld: {
-        name: "Starting Woods (Go Right to Exit)",
-        color: "#22b14c", // Green grass
+    woods: {
+        name: "I. The Starting Woods",
+        color: "#1b4322",
+        next: "temple",
+        prev: null,
+        story: "OLD MAN: 'The Sky-Shard shattered! Darkness flows from the east Castle. Take up your Ancestral Blade [Spacebar]. Cleanse this forest of lesser slimes to break the shadow barrier!'",
         grid: [
             [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
             [1,0,0,0,0,0,1,0,0,0,0,0,0,0,0,1],
@@ -105,13 +129,75 @@ const maps = {
             [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]
         ],
         enemies: [
-            { x: 260, y: 160, size: 24, speed: 1.5, dirX: 1, dirY: 0, timer: 0, alive: true, type: "slime" },
-            { x: 100, y: 380, size: 24, speed: 1.5, dirX: 0, dirY: 1, timer: 0, alive: true, type: "slime" }
+            { x: 260, y: 160, size: 22, speed: 1.2, dirX: 1, dirY: 0, timer: 0, alive: true, type: "slime", color: "#10b981" },
+            { x: 120, y: 380, size: 22, speed: 1.2, dirX: 0, dirY: 1, timer: 0, alive: true, type: "slime", color: "#10b981" }
         ]
     },
-    dungeon: {
-        name: "The Dark Castle (Defeat the Boss)",
-        color: "#444444", // Dark stone floor
+    temple: {
+        name: "II. The Ruined Temple",
+        color: "#2e2d4d",
+        next: "gate",
+        prev: "woods",
+        story: "SYSTEM: The ancient stone walls hum with corruption. Aggressive Vile Slimes safeguard the relics. Eradicate them to unseal the Castle Gateway.",
+        grid: [
+            [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+            [1,0,0,0,0,0,0,1,1,0,0,0,0,0,0,1],
+            [1,0,1,1,1,0,0,0,0,0,0,1,1,1,0,1],
+            [1,0,1,2,1,0,1,0,0,1,0,1,2,1,0,1],
+            [1,0,1,0,1,0,1,0,0,1,0,1,0,1,0,1],
+            [1,0,0,0,0,0,1,0,0,1,0,0,0,0,0,1],
+            [1,1,1,0,1,1,1,0,0,1,1,1,0,1,1,1],
+            [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0], // Link both sides
+            [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0], 
+            [1,1,1,0,1,1,1,1,1,1,1,1,0,1,1,1],
+            [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+            [1,0,1,1,1,1,0,1,1,0,1,1,1,1,0,1],
+            [1,0,1,2,0,0,0,1,1,0,0,0,2,1,0,1],
+            [1,0,1,1,1,1,1,1,1,1,1,1,1,1,0,1],
+            [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+            [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]
+        ],
+        enemies: [
+            { x: 100, y: 120, size: 24, speed: 1.8, dirX: 1, dirY: 0, timer: 0, alive: true, type: "slime", color: "#6366f1" },
+            { x: 380, y: 120, size: 24, speed: 1.8, dirX: -1, dirY: 0, timer: 0, alive: true, type: "slime", color: "#6366f1" },
+            { x: 240, y: 320, size: 24, speed: 1.5, dirX: 0, dirY: -1, timer: 0, alive: true, type: "slime", color: "#6366f1" }
+        ]
+    },
+    gate: {
+        name: "III. The Castle Gates",
+        color: "#334155",
+        next: "throne",
+        prev: "temple",
+        story: "STORY: You stand before the Obsidian Fort. Crimson Blood-Slimes actively block access to the inner sanctum. Eliminate them all to force the gate thresholds open!",
+        grid: [
+            [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+            [1,0,0,0,1,1,0,0,0,0,1,1,0,0,0,1],
+            [1,0,2,0,1,1,0,1,1,0,1,1,0,2,0,1],
+            [1,0,0,0,0,0,0,1,1,0,0,0,0,0,0,1],
+            [1,1,1,1,0,1,1,1,1,1,1,0,1,1,1,1],
+            [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+            [1,0,1,1,1,1,0,0,0,0,1,1,1,1,0,1],
+            [0,0,0,0,1,1,0,0,0,0,1,1,0,0,0,0],
+            [0,0,0,0,1,1,0,0,0,0,1,1,0,0,0,0],
+            [1,0,1,1,1,1,1,1,1,1,1,1,1,1,0,1],
+            [1,0,0,0,0,0,0,1,1,0,0,0,0,0,0,1],
+            [1,1,0,1,1,0,0,1,1,0,0,1,1,0,1,1],
+            [1,2,0,0,1,1,0,0,0,0,1,1,0,0,2,1],
+            [1,1,1,0,1,1,1,1,1,1,1,1,0,1,1,1],
+            [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
+            [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]
+        ],
+        enemies: [
+            { x: 200, y: 160, size: 26, speed: 2.0, dirX: 1, dirY: 0, timer: 0, alive: true, type: "slime", color: "#ef4444" },
+            { x: 300, y: 380, size: 26, speed: 2.0, dirX: -1, dirY: 0, timer: 0, alive: true, type: "slime", color: "#ef4444" }
+        ]
+    },
+    throne: {
+        name: "IV. The Dark Throne",
+        color: "#1e1b4b",
+        next: null,
+        prev: "gate",
+        story: "FINAL BOSS: The Colossal Dark Slime emerges! It possesses 10 HP and shifts speed dynamically. Destroy it to save the kingdom!",
         grid: [
             [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
             [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
@@ -120,8 +206,8 @@ const maps = {
             [1,0,1,0,0,0,0,0,0,0,0,0,0,1,0,1],
             [1,0,1,0,0,0,0,0,0,0,0,0,0,1,0,1],
             [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
-            [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1], // Left entry open
-            [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1], // Left entry open
+            [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1], // Entry on left
+            [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1], 
             [1,0,1,0,0,0,0,0,0,0,0,0,0,1,0,1],
             [1,0,1,1,1,1,1,1,0,1,1,1,1,1,0,1],
             [1,0,0,0,0,0,0,1,0,1,0,0,0,0,0,1],
@@ -131,39 +217,56 @@ const maps = {
             [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1]
         ],
         enemies: [
-            { x: 220, y: 120, size: 48, speed: 1, dirX: 1, dirY: 0, timer: 0, alive: true, type: "boss", hp: 3 },
-            { x: 320, y: 380, size: 24, speed: 2, dirX: -1, dirY: 0, timer: 0, alive: true, type: "slime" }
+            { x: 220, y: 120, size: 54, speed: 1.2, dirX: 1, dirY: 0, timer: 0, alive: true, type: "boss", hp: 10, maxHp: 10, color: "#a855f7" }
         ]
     }
 };
 
-// Player setup
+// Player Entity Core Initialization
 let player = {
-    x: 64, y: 220, size: 24, speed: 4,
+    x: 64, y: 220,
+    size: 22, speed: 4,
     dirX: 0, dirY: 1,
     hearts: 3, rupees: 0,
     isAttacking: false, attackTimer: 0
 };
 
 let keys = {};
+
 window.addEventListener("keydown", e => {
     keys[e.key.toLowerCase()] = true;
-    if(e.key === " ") { e.preventDefault(); attack(); }
+    if(e.key === " ") {
+        e.preventDefault();
+        attack();
+    }
     if(e.key.toLowerCase() === "s") saveGame();
     if(e.key.toLowerCase() === "l") loadGame();
 });
+
 window.addEventListener("keyup", e => keys[e.key.toLowerCase()] = false);
 textBox.addEventListener("click", () => textBox.style.display = "none");
 
 function showMessage(text) {
-    textBox.innerText = text;
+    textBox.innerHTML = text;
     textBox.style.display = "block";
 }
 
 function attack() {
     if (!player.isAttacking) {
         player.isAttacking = true;
-        player.attackTimer = 10;
+        player.attackTimer = 12;
+    }
+}
+
+function addHitParticles(x, y, color, count = 8) {
+    for (let i = 0; i < count; i++) {
+        particles.push({
+            x: x, y: y,
+            vx: (Math.random() - 0.5) * 6,
+            vy: (Math.random() - 0.5) * 6,
+            life: 20 + Math.random() * 15,
+            color: color
+        });
     }
 }
 
@@ -185,61 +288,80 @@ function checkCollision(nextX, nextY) {
     return false;
 }
 
-// Save & Load State System
+function enemiesCleared() {
+    return !maps[currentMap].enemies.some(e => e.alive);
+}
+
 function saveGame() {
     let saveData = { player: player, currentMap: currentMap, mapsState: maps };
-    localStorage.setItem("zelda_story_save", JSON.stringify(saveData));
-    showMessage("SYSTEM: Your progress and map location have been saved!");
+    localStorage.setItem("zelda_v2_save", JSON.stringify(saveData));
+    showMessage("<span class='highlight'>SYSTEM:</span> Progress bound to local memory cells successfully!");
 }
 
 function loadGame() {
-    let data = localStorage.getItem("zelda_story_save");
+    let data = localStorage.getItem("zelda_v2_save");
     if (data) {
         let parsed = JSON.parse(data);
         player = parsed.player;
         currentMap = parsed.currentMap;
-        // Restore dynamic properties safely
         Object.keys(maps).forEach(k => {
             maps[k].grid = parsed.mapsState[k].grid;
             maps[k].enemies = parsed.mapsState[k].enemies;
         });
-        showMessage("SYSTEM: Game data reloaded successfully!");
+        showMessage("<span class='highlight'>SYSTEM:</span> Matrix data restored to current timeline.");
     } else {
-        showMessage("SYSTEM: No saved files found.");
+        showMessage("<span class='highlight'>SYSTEM:</span> No memory save configurations found.");
     }
 }
 
 function update() {
+    animationFrameCount++;
     let nextX = player.x;
     let nextY = player.y;
 
-    if (keys["w"] || keys["arrowup"])    { nextY -= player.speed; player.dirX = 0;  player.dirY = -1; }
-    if (keys["s"] || keys["arrowdown"])  { nextY += player.speed; player.dirX = 0;  player.dirY = 1;  }
-    if (keys["a"] || keys["arrowleft"])  { nextX -= player.speed; player.dirX = -1; player.dirY = 0;  }
-    if (keys["d"] || keys["arrowright"]) { nextX += player.speed; player.dirX = 1;  player.dirY = 0;  }
+    if (keys["w"] || keys["arrowup"]) { nextY -= player.speed; player.dirX = 0; player.dirY = -1; }
+    if (keys["s"] || keys["arrowdown"]) { nextY += player.speed; player.dirX = 0; player.dirY = 1; }
+    if (keys["a"] || keys["arrowleft"]) { nextX -= player.speed; player.dirX = -1; player.dirY = 0; }
+    if (keys["d"] || keys["arrowright"]) { nextX += player.speed; player.dirX = 1; player.dirY = 0; }
 
     if (!checkCollision(nextX, player.y)) player.x = nextX;
     if (!checkCollision(player.x, nextY)) player.y = nextY;
 
-    // --- Screen Transitions (Map Changing Logic) ---
-    if (currentMap === "overworld" && player.x > 500) {
-        currentMap = "dungeon";
-        player.x = 10; // Appear on the left edge of the dungeon
-        showMessage("STORY: You step into the cold, damp castle. The air is heavy. The Dark Slime rules here.");
-    } else if (currentMap === "dungeon" && player.x < 0) {
-        currentMap = "overworld";
-        player.x = 490; // Appear on the right edge of the overworld
+    // Boundary Map Change & Progression Controls
+    if (player.x > 500) {
+        let mData = maps[currentMap];
+        if (mData.next) {
+            if (enemiesCleared()) {
+                currentMap = mData.next;
+                player.x = 12;
+                showMessage(maps[currentMap].story);
+            } else {
+                player.x = 490; // Bounce back
+                showMessage("<span class='highlight'>BARRIER:</span> Defeat all lingering slimes in this area before entering the gate!");
+            }
+        } else {
+            player.x = 490;
+        }
+    } else if (player.x < 0) {
+        let mData = maps[currentMap];
+        if (mData.prev) {
+            currentMap = mData.prev;
+            player.x = 488;
+            showMessage(maps[currentMap].story);
+        } else {
+            player.x = 10;
+        }
     }
 
-    // Interactive item tile checking
+    // Rupee Pickups Action Tracker
     let tileGrid = maps[currentMap].grid;
     let centerTileX = Math.floor((player.x + player.size/2) / TILE_SIZE);
     let centerTileY = Math.floor((player.y + player.size/2) / TILE_SIZE);
-    
     if (centerTileY >= 0 && centerTileY < 16 && centerTileX >= 0 && centerTileX < 16) {
         if (tileGrid[centerTileY][centerTileX] === 2) {
             tileGrid[centerTileY][centerTileX] = 0;
             player.rupees += 5;
+            addHitParticles(centerTileX*TILE_SIZE+16, centerTileY*TILE_SIZE+16, "#38bdf8", 5);
         }
     }
 
@@ -248,7 +370,7 @@ function update() {
         if (player.attackTimer <= 0) player.isAttacking = false;
     }
 
-    // Process Active Enemies
+    // Process Enemy Entities Matrix
     let activeEnemies = maps[currentMap].enemies;
     activeEnemies.forEach(enemy => {
         if (!enemy.alive) return;
@@ -259,16 +381,23 @@ function update() {
             let pick = dirs[Math.floor(Math.random() * dirs.length)];
             enemy.dirX = pick.x;
             enemy.dirY = pick.y;
-            enemy.timer = Math.floor(Math.random() * 30) + 30;
+            enemy.timer = Math.floor(Math.random() * 40) + 25;
         }
 
-        let eNextX = enemy.x + (enemy.dirX * enemy.speed);
-        let eNextY = enemy.y + (enemy.dirY * enemy.speed);
+        // Boss Phase Variations (Speed dynamic modifier depending on health pools)
+        let currentSpeed = enemy.speed;
+        if (enemy.type === "boss" && enemy.hp <= 5) {
+            currentSpeed = enemy.speed * 1.6; // Enraged Movement Speed boost
+        }
 
-        // Simple bounce tracking logic
+        let eNextX = enemy.x + (enemy.dirX * currentSpeed);
+        let eNextY = enemy.y + (enemy.dirY * currentSpeed);
+
         let enemyCorners = [
-            {x: eNextX, y: eNextY}, {x: eNextX + enemy.size, y: eNextY},
-            {x: eNextX, y: eNextY + enemy.size}, {x: eNextX + enemy.size, y: eNextY + enemy.size}
+            {x: eNextX, y: eNextY},
+            {x: eNextX + enemy.size, y: eNextY},
+            {x: eNextX, y: eNextY + enemy.size},
+            {x: eNextX + enemy.size, y: eNextY + enemy.size}
         ];
         let hitWall = false;
         for (let p of enemyCorners) {
@@ -285,39 +414,62 @@ function update() {
             enemy.y = eNextY;
         }
 
-        // Hit Detection via Sword Slashing
+        // Sword Collision Math Matrix
         if (player.isAttacking) {
-            let swordX = player.x + (player.dirX * TILE_SIZE);
-            let swordY = player.y + (player.dirY * TILE_SIZE);
-            if (Math.abs(swordX - enemy.x) < enemy.size && Math.abs(swordY - enemy.y) < enemy.size) {
+            let swordRange = TILE_SIZE * 1.1;
+            let swordX = player.x + (player.dirX * swordRange);
+            let swordY = player.y + (player.dirY * swordRange);
+
+            if (Math.abs(swordX - (enemy.x + enemy.size/2)) < (enemy.size/2 + 14) &&
+                Math.abs(swordY - (enemy.y + enemy.size/2)) < (enemy.size/2 + 14)) {
+                
                 if (enemy.type === "boss") {
                     enemy.hp--;
-                    player.isAttacking = false; // Prevent multi-hits
+                    player.isAttacking = false; 
+                    addHitParticles(enemy.x + enemy.size/2, enemy.y + enemy.size/2, "#c084fc", 14);
+                    
                     if (enemy.hp <= 0) {
                         enemy.alive = false;
-                        showMessage("VICTORY: The Dark Slime has vanished! Peace returns to the kingdom. YOU WIN!");
+                        showMessage("<span class='highlight'>EPIC VICTORY:</span> The Giant Dark Slime has dissolved into pure code dust! Peace is restored. YOU COMPLETED THE LEGEND!");
                     } else {
-                        showMessage("BOSS FIGHT: You struck the Boss! It shrieks in anger!");
+                        showMessage(`BOSS FIGHT: Slime struck! HP: [${enemy.hp}/${enemy.maxHp}]. It calls upon raw shadows!`);
                     }
                 } else {
                     enemy.alive = false;
+                    addHitParticles(enemy.x + enemy.size/2, enemy.y + enemy.size/2, enemy.color, 10);
                 }
             }
         }
 
-        // Damage calculation against the player
-        if (Math.abs(player.x - enemy.x) < (enemy.size/2 + 10) && Math.abs(player.y - enemy.y) < (enemy.size/2 + 10)) {
+        // Collision Damage to Hero Character
+        if (Math.abs((player.x + player.size/2) - (enemy.x + enemy.size/2)) < (enemy.size/2 + 8) &&
+            Math.abs((player.y + player.size/2) - (enemy.y + enemy.size/2)) < (enemy.size/2 + 8)) {
             player.hearts--;
-            player.x = 64; 
-            player.y = 220;
+            player.x = 40;
+            player.y = 240;
+            addHitParticles(player.x, player.y, "#ef4444", 15);
             if(player.hearts <= 0) {
-                alert("The kingdom has fallen... GAME OVER!");
+                alert("The hero faded into the dark... GAME OVER!");
                 player.hearts = 3;
                 player.rupees = 0;
-                currentMap = "overworld";
+                currentMap = "woods";
+                player.x = 64; player.y = 220;
+                // Reinitialize enemies
+                Object.keys(maps).forEach(k => {
+                    maps[k].enemies.forEach(e => { e.alive = true; if(e.hp) e.hp = e.maxHp; });
+                });
             }
         }
     });
+
+    // Particle Lifetime Matrix
+    for (let i = particles.length - 1; i >= 0; i--) {
+        let p = particles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.life--;
+        if (p.life <= 0) particles.splice(i, 1);
+    }
 
     document.getElementById("heartsDisplay").innerText = "♥".repeat(Math.max(0, player.hearts));
     document.getElementById("rupeeDisplay").innerText = player.rupees;
@@ -326,62 +478,52 @@ function update() {
 
 function draw() {
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    canvas.style.backgroundColor = maps[currentMap].color;
-
+    
+    // Draw Map Textured Floor Environment
+    ctx.fillStyle = maps[currentMap].color;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    
     let tileGrid = maps[currentMap].grid;
-    for (let r = 0; r < 16; r++) {
-        for (let c = 0; c < 16; c++) {
-            if (tileGrid[r][c] === 1) {
-                ctx.fillStyle = currentMap === "overworld" ? "#8b5a2b" : "#222222"; 
-                ctx.fillRect(c * TILE_SIZE, r * TILE_SIZE, TILE_SIZE, TILE_SIZE);
-                ctx.strokeStyle = "#111";
-                ctx.strokeRect(c * TILE_SIZE, r * TILE_SIZE, TILE_SIZE, TILE_SIZE);
-            } else if (tileGrid[r][c] === 2) {
-                ctx.fillStyle = "#00a2e8"; 
-                ctx.beginPath();
-                ctx.moveTo(c * TILE_SIZE + 16, r * TILE_SIZE + 6);
-                ctx.lineTo(c * TILE_SIZE + 26, r * TILE_SIZE + 16);
-                ctx.lineTo(c * TILE_SIZE + 16, r * TILE_SIZE + 26);
-                ctx.lineTo(c * TILE_SIZE + 6, r * TILE_SIZE + 16);
-                ctx.fill();
-            } else if (tileGrid[r][c] === 3) {
-                // Draw Old Man NPC
-                ctx.fillStyle = "#ff7f27"; 
-                ctx.fillRect(c * TILE_SIZE, r * TILE_SIZE, TILE_SIZE, TILE_SIZE);
-                // White beard highlight
-                ctx.fillStyle = "#ffffff";
-                ctx.fillRect(c * TILE_SIZE + 4, r * TILE_SIZE + 16, 24, 12);
-            }
+
+    // Visual Art Details for Floors
+    ctx.fillStyle = currentMap === "woods" ? "#14331a" : "#1e1b4b";
+    for(let i=0; i<canvas.width; i+=64) {
+        for(let j=0; j<canvas.height; j+=64) {
+            if((i+j)%128===0) ctx.fillRect(i, j, 4, 4);
         }
     }
+    
+    for (let r = 0; r < 16; r++) {
+        for (let c = 0; c < 16; c++) {
+            let x = c * TILE_SIZE;
+            let y = r * TILE_SIZE;
 
-    // Draw active enemies
-    maps[currentMap].enemies.forEach(enemy => {
-        if (!enemy.alive) return;
-        ctx.fillStyle = enemy.type === "boss" ? "#4b0082" : "#ff1212"; 
-        ctx.fillRect(enemy.x, enemy.y, enemy.size, enemy.size);
-    });
-
-    // Draw Hero Character
-    ctx.fillStyle = "#00ff00"; 
-    ctx.fillRect(player.x, player.y, player.size, player.size);
-
-    // Draw Sword Slashing Action Visuals
-    if (player.isAttacking) {
-        ctx.fillStyle = "#ffffff";
-        let swordX = player.x + (player.dirX * 22);
-        let swordY = player.y + (player.dirY * 22);
-        ctx.fillRect(swordX + 4, swordY + 4, 16, 16);
-    }
-}
-
-function gameLoop() {
-    update();
-    draw();
-    requestAnimationFrame(gameLoop);
-}
-
-gameLoop();
-</script>
-</body>
-</html>
+            if (tileGrid[r][c] === 1) { // Enhanced Textured Obstacle Walls
+                if (currentMap === "woods") {
+                    ctx.fillStyle = "#14532d"; // Dark Forest Trees Base
+                    ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
+                    ctx.fillStyle = "#15803d"; // Tree Foliage Highlights
+                    ctx.fillRect(x+4, y+4, TILE_SIZE-8, TILE_SIZE-8);
+                } else {
+                    ctx.fillStyle = "#334155"; // Layered Castle Brick Art
+                    ctx.fillRect(x, y, TILE_SIZE, TILE_SIZE);
+                    ctx.fillStyle = "#1e293b";
+                    ctx.fillRect(x+2, y+2, TILE_SIZE-4, TILE_SIZE-4);
+                    ctx.fillStyle = "#475569";
+                    ctx.fillRect(x+4, y+4, TILE_SIZE-8, 4);
+                }
+            } else if (tileGrid[r][c] === 2) { // Shimmering Star Crystals (Rupees)
+                let bob = Math.sin(animationFrameCount * 0.15) * 3;
+                ctx.fillStyle = "#38bdf8";
+                ctx.beginPath();
+                ctx.moveTo(x + 16, y + 4 + bob);
+                ctx.lineTo(x + 26, y + 16 + bob);
+                ctx.lineTo(x + 16, y + 28 + bob);
+                ctx.lineTo(x + 6, y + 16 + bob);
+                ctx.fill();
+                ctx.fillStyle = "#ffffff"; // Shiny Sparkle center Core
+                ctx.fillRect(x+14, y+14+bob, 4, 4);
+            } else if (tileGrid[r][c] === 3) { // Old Wise Mentor NPC Art Assets
+                ctx.fillStyle = "#f97316"; 
+                ctx.fillRect(x+4, y+4, TILE_SIZE-8, TILE_SIZE-8);
+                ctx.fillStyle =
